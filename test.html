@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Overflow finder tests</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; } iframe { position: absolute; left: -9999px; width: 320px; height: 400px; border: 0; } .bad { color: #b00020; font-weight: 700; }</style>
+<h1 id="sum">Running</h1>
+<ol id="out"></ol>
+<script src="overflow-finder.js"></script>
+<script>
+// name, page HTML, expected element names, words the first suggestion must contain
+const CASES = [
+  ["a normal page is clean", `<p>Hello</p>`, []],
+  ["a wide picture", `<svg id="a" width="500" height="20"></svg>`, ["#a"], "max-width: 100%"],
+  ["a long link inside a box that fits", `<p id="a">https://example.com/${"x".repeat(90)}</p>`, ["#a"], "overflow-wrap"],
+  ["100vw next to a scrollbar", `<div id="a" style="width:100vw;height:900px"></div>`, innerWidth > document.documentElement.clientWidth || needsBar() ? ["#a"] : [], "width: 100%"],
+  ["negative margins", `<div style="padding:0 5px"><div id="a" style="margin:0 -30px;height:9px"></div></div>`, ["#a"], "margin-inline"],
+  ["a wide table", `<table id="a"><tr><td style="min-width:300px">1<td style="min-width:300px">2</table>`, ["#a"], "overflow-x: auto"],
+  ["100% plus padding", `<div id="a" style="width:100%;padding:0 20px;height:9px"></div>`, ["#a"], "border-box"],
+  ["a flex item that will not shrink", `<div style="display:flex"><div id="a"><div style="width:600px;height:9px"></div></div></div>`, ["#a"], "min-width: 0"],
+  ["an absolute badge", `<div id="a" style="position:absolute;right:-40px;width:80px;height:9px"></div>`, ["#a"], "left or right"],
+  ["only the outer element is reported", `<div id="a" style="width:500px"><div id="b" style="width:500px;height:9px"></div></div>`, ["#a"]],
+  ["a slider that hides its slides is fine", `<div style="overflow:hidden"><div style="width:900px;height:9px"></div></div>`, []],
+  ["a static hidden box does not hold an absolute child", `<div style="overflow:hidden"><div id="a" style="position:absolute;left:300px;width:200px;height:9px"></div></div>`, ["#a"]],
+  ["a fixed element is ignored", `<div style="position:fixed;left:200px;width:400px;height:9px"></div>`, []],
+  ["display: none is ignored", `<div style="display:none;width:900px">x</div>`, []],
+  ["right to left pages", `<div id="a" style="width:500px;height:9px"></div>`, ["#a"], "", "rtl"]
+];
+function needsBar() {                            // does this browser give scrollbars their own space?
+  const d = document.createElement("div");
+  d.style.cssText = "position:absolute;overflow:scroll;width:50px;height:50px";
+  document.body.append(d);
+  const wide = d.offsetWidth > d.clientWidth;
+  d.remove();
+  return wide;
+}
+(async () => {
+  let bad = 0;
+  for (const [title, html, want, words = "", dir = "ltr"] of CASES) {
+    const f = document.createElement("iframe");
+    f.srcdoc = `<!DOCTYPE html><html dir="${dir}"><body style="margin:0">${html}`;
+    await new Promise((r) => { f.onload = r; document.body.append(f); });
+    const got = overflowFinder.find(f.contentDocument);
+    const ok = got.map((g) => g.name).join() === want.join() && (!want.length || got[0].fix.includes(words));
+    // and does the page really scroll sideways exactly when something is reported?
+    const el = f.contentDocument.documentElement, scrolls = el.scrollWidth > el.clientWidth + 1;
+    const good = ok && scrolls === want.length > 0;
+    if (!good) bad++;
+    document.getElementById("out").insertAdjacentHTML("beforeend", `<li class="${good ? "" : "bad"}">${title}${good ? "" : ` (got ${got.map((g) => g.name + ": " + g.fix).join() || "nothing"}, page scrolls: ${scrolls})`}</li>`);
+    f.remove();
+  }
+  document.getElementById("sum").textContent = bad ? `${bad} of ${CASES.length} failed` : `All ${CASES.length} tests pass`;
+})();
+</script>
